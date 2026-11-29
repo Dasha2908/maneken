@@ -42,7 +42,11 @@ input[type=file]{font-size:15px;max-width:100%;margin-bottom:4px}
 .coords li{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:8px;padding:6px 10px;border-bottom:1px solid var(--line)}
 .coords li:last-child{border-bottom:0}.coords li.cur{background:color-mix(in srgb,var(--rose) 22%,transparent)}
 .coords span{font-variant-numeric:tabular-nums;color:var(--mute)}
-.hint{z-index:2;position:absolute;left:14px;bottom:12px;font-size:13px;color:var(--mute);pointer-events:none}
+.spin{position:absolute;right:12px;bottom:40px;z-index:2;display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,48px);gap:4px;touch-action:none;user-select:none;-webkit-user-select:none}
+.spin button{width:48px;height:48px;min-height:0;padding:0;font-size:18px;border-radius:50%;background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(6px);box-shadow:0 2px 8px rgb(43 24 48 / .15)}
+.spin button:active{background:var(--rose)}
+.spin [data-r=up]{grid-area:1/2}.spin [data-r=left]{grid-area:2/1}.spin [data-r=right]{grid-area:2/3}.spin [data-r=down]{grid-area:3/2}
+.hint{z-index:2;right:170px;position:absolute;left:14px;bottom:12px;font-size:13px;color:var(--mute);pointer-events:none}
 .views{position:absolute;right:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .views button{min-height:36px;padding:0 12px;font-size:14px;background:color-mix(in srgb,var(--bg) 80%,transparent);backdrop-filter:blur(6px)}
 aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;align-items:start}
@@ -62,7 +66,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--rose);margin:0}
 textarea{width:100%;min-height:80px;font-size:14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:10px;resize:vertical;font-family:ui-monospace,Menlo,monospace}
 .note{font-size:13px;color:var(--mute);margin:8px 0 0}
 .msg{font-size:14px;color:var(--rose-d);min-height:1.4em;margin:6px 0 0}
-@media(max-width:600px){.fig{height:68vh;min-height:380px}}
+@media(max-width:600px){.fig{height:68vh;min-height:380px}.hint{display:none}.spin{bottom:12px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -77,6 +81,12 @@ textarea{width:100%;min-height:80px;font-size:14px;border:1px solid var(--line);
 <div id="fallback"><b>Манекен не загрузился</b><span id="fbText">Скорее всего, файл открыт во встроенном просмотре (Telegram, «Файлы», почта), где 3D не работает. Нажмите «Поделиться» → «Открыть в Safari» или «Открыть в Chrome», либо сохраните файл и откройте его через браузер.</span></div>
 <div class="views" aria-label="Ракурс камеры">
 <button data-v="photo">Как на фото</button><button data-v="front">Спереди</button><button data-v="side">Сбоку</button><button data-v="q">3/4</button><button data-v="top">Сверху</button>
+</div>
+<div class="spin" aria-label="Повернуть балерину">
+<button data-r="up" aria-label="Смотреть сверху">▲</button>
+<button data-r="left" aria-label="Повернуть балерину влево">◀</button>
+<button data-r="right" aria-label="Повернуть балерину вправо">▶</button>
+<button data-r="down" aria-label="Смотреть снизу">▼</button>
 </div>
 <div class="hint">Тяните часть тела — она повернётся за пальцем · тяните по фону — повернуть камеру · два пальца или колесо — приблизить</div>
 </div>
@@ -1429,6 +1439,17 @@ const VIEWS={photo:[0.9,1.2,3.5],front:[0,1.1,4.2],side:[4.2,1.1,0],q:[2.9,1.4,3
 function view(v){cam.position.fromArray(VIEWS[v]);ctl.target.set(0,v==='photo'?1.05:0.9,0);ctl.update()}
 document.querySelector('.views').addEventListener('click',e=>{const v=e.target.dataset.v;if(v)view(v)});
 
+// стрелки вращения
+const spinEl=document.querySelector('.spin');let spinT=null;
+function spinStep(r){
+ if(r==='left'||r==='right'){let v=state.root.y+(r==='left'?-5:5);v=((v+180)%360+360)%360-180;state.root.y=v;apply();if(cur==='root')syncSl()}
+ else{const off=cam.position.clone().sub(ctl.target);const sp=new THREE.Spherical().setFromVector3(off);sp.phi=Math.max(0.15,Math.min(Math.PI-0.15,sp.phi+(r==='up'?-0.05:0.05)));off.setFromSpherical(sp);cam.position.copy(ctl.target).add(off);ctl.update()}}
+function spinStop(){if(spinT){clearInterval(spinT);spinT=null}}
+spinEl.addEventListener('pointerdown',e=>{const btn=e.target.closest('button');if(!btn)return;e.preventDefault();const r=btn.dataset.r;
+ if(r==='left'||r==='right')push();spinStep(r);spinStop();spinT=setInterval(()=>spinStep(r),50)});
+['pointerup','pointerleave','pointercancel'].forEach(t=>spinEl.addEventListener(t,spinStop));
+spinEl.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const b=e.target.closest('button');if(b){e.preventDefault();spinStep(b.dataset.r)}}});
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const m={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'}[e.key];if(m){e.preventDefault();spinStep(m)}});
 function size(){const w=fig.clientWidth,h=fig.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
 const ro=new ResizeObserver(size);ro.observe(fig);
 view('photo');setPose(PRESETS[0][1]);cur='neck';renderSliders();size();
