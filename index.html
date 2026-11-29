@@ -38,6 +38,10 @@ main{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;padding:12px max(
 .fine{display:flex;align-items:center;gap:8px}.fine input{flex:1}
 .st{min-width:44px;padding:0;font-size:20px;line-height:1}
 input[type=file]{font-size:15px;max-width:100%;margin-bottom:4px}
+.coords{list-style:none;margin:0 0 10px;padding:0;max-height:260px;overflow:auto;font-size:14px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.coords li{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:8px;padding:6px 10px;border-bottom:1px solid var(--line)}
+.coords li:last-child{border-bottom:0}.coords li.cur{background:color-mix(in srgb,var(--rose) 22%,transparent)}
+.coords span{font-variant-numeric:tabular-nums;color:var(--mute)}
 .hint{z-index:2;position:absolute;left:14px;bottom:12px;font-size:13px;color:var(--mute);pointer-events:none}
 .views{position:absolute;right:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .views button{min-height:36px;padding:0 12px;font-size:14px;background:color-mix(in srgb,var(--bg) 80%,transparent);backdrop-filter:blur(6px)}
@@ -78,6 +82,19 @@ textarea{width:100%;min-height:80px;font-size:14px;border:1px solid var(--line);
 </div>
 <aside>
 <div class="card">
+<h2>Координаты позы</h2>
+<p class="note" style="margin:0 0 8px">Заполняются сами, пока вы двигаете манекен.</p>
+<ul id="coords" class="coords"></ul>
+<textarea id="code" aria-label="Код позы" readonly></textarea>
+<div class="row" style="margin-top:8px"><button id="copy" class="on">Скопировать код позы</button></div>
+<p class="msg" id="msg" role="status"></p>
+<details style="margin-top:8px"><summary>Загрузить позу из присланного кода</summary>
+<textarea id="paste" aria-label="Вставить код позы" placeholder="Вставьте сюда код позы, который вам прислали" style="margin-top:8px"></textarea>
+<div class="row" style="margin-top:8px"><button id="load">Загрузить позу</button></div>
+</details>
+<p class="note">Чтобы сохранить картинку, сделайте скриншот экрана.</p>
+</div>
+<div class="card">
 <h2>Готовые позы</h2>
 <div class="row" id="presets"></div>
 </div>
@@ -96,14 +113,7 @@ textarea{width:100%;min-height:80px;font-size:14px;border:1px solid var(--line);
 <div class="sl"><label for="refOp"><span>Прозрачность фото</span><output id="refOpO">40%</output></label><input type="range" id="refOp" min="10" max="90" value="40"></div>
 <div class="row"><button id="refOff">Убрать фото</button></div>
 </div>
-<div class="card">
-<h2>Код позы</h2>
-<div class="row"><button id="copy" class="on">Скопировать код позы</button></div>
-<p class="msg" id="msg" role="status"></p>
-<textarea id="code" aria-label="Код позы" placeholder="Вставьте сюда код позы, который вам прислали"></textarea>
-<div class="row" style="margin-top:8px"><button id="load">Загрузить позу из кода</button></div>
-<p class="note">Чтобы сохранить картинку, сделайте скриншот экрана.</p>
-</div>
+
 </aside>
 </main>
 <script>/**
@@ -1322,7 +1332,7 @@ const state={};J.forEach(j=>{state[j.id]={};for(const a in j.ax)state[j.id][a]=0
 const hist=[];
 function snap(){return JSON.stringify(state)}
 function push(){hist.push(snap());if(hist.length>60)hist.shift()}
-function apply(){J.forEach(j=>{const s=state[j.id],g=G[j.id];g.rotation.set((s.x||0)*D,(s.y||0)*D,(s.z||0)*D,'YXZ');if(j.id==='root')g.position.y=j.base+(s.h||0)/100})}
+let apply=function(){J.forEach(j=>{const s=state[j.id],g=G[j.id];g.rotation.set((s.x||0)*D,(s.y||0)*D,(s.z||0)*D,'YXZ');if(j.id==='root')g.position.y=j.base+(s.h||0)/100})}
 let cur='neck';
 const sel=document.getElementById('joint'),sl=document.getElementById('sliders');
 sel.innerHTML=J.map(j=>`<option value="${j.id}">${j.n}</option>`).join('');
@@ -1330,7 +1340,7 @@ function highlight(){meshes.forEach(m=>{if(m.material===tutuM)return;const isJ=m
 function renderSliders(){
  const j=byId[cur];sel.value=cur;
  sl.innerHTML=Object.entries(j.ax).map(([a,[mn,mx,lb]])=>`<div class="sl"><label for="s-${a}"><span>${lb}</span><output id="o-${a}">${state[cur][a]}${a==='h'?' см':'°'}</output></label><div class="fine"><button class="st" data-s="${a}" data-d="-1" aria-label="меньше">−</button><input type="range" id="s-${a}" data-a="${a}" min="${mn}" max="${mx}" step="1" value="${state[cur][a]}"><button class="st" data-s="${a}" data-d="1" aria-label="больше">+</button></div></div>`).join('');
- highlight();
+ highlight();fill();
 }
 let dragStart=null;
 sl.addEventListener('pointerdown',e=>{if(e.target.type==='range')dragStart=snap()});
@@ -1358,14 +1368,23 @@ document.getElementById('presets').addEventListener('click',e=>{const i=e.target
 document.getElementById('resetJ').onclick=()=>{push();for(const a in state[cur])state[cur][a]=0;apply();renderSliders()};
 document.getElementById('resetAll').onclick=()=>{push();setPose({})};
 document.getElementById('undo').onclick=()=>{const h=hist.pop();if(h){setPose(JSON.parse(h));say('Отменено')}else say('Нечего отменять')};
-const msg=document.getElementById('msg'),code=document.getElementById('code');
+const msg=document.getElementById('msg'),code=document.getElementById('code'),coords=document.getElementById('coords');
 function say(t){msg.textContent=t}
 function poseCode(){const o={};J.forEach(j=>{const s={};for(const a in state[j.id])if(state[j.id][a])s[a]=state[j.id][a];if(Object.keys(s).length)o[j.id]=s});return 'POSE'+JSON.stringify(o)}
+const SHORT={x:'↕',y:'⟲',z:'↔',h:'присед'};
+let fillQ=false;
+function fill(){if(fillQ)return;fillQ=true;requestAnimationFrame(()=>{fillQ=false;
+ code.value=poseCode();
+ const rows=J.filter(j=>Object.values(state[j.id]).some(v=>v)).map(j=>{
+  const parts=Object.entries(state[j.id]).filter(([,v])=>v).map(([a,v])=>{const lb=(byId[j.id].ax[a]||[])[2]||a;return lb+': '+v+(a==='h'?' см':'°')});
+  return '<li'+(j.id===cur?' class="cur"':'')+'><b>'+j.n+'</b><span>'+parts.join(' · ')+'</span></li>'});
+ coords.innerHTML=rows.length?rows.join(''):'<li><span>Все суставы в нуле</span></li>';
+})}
+const _apply=apply;apply=function(){_apply();fill()};
 document.getElementById('copy').onclick=async()=>{const c=poseCode();code.value=c;
- try{await navigator.clipboard.writeText(c);say('Код скопирован, теперь вставьте его в сообщение')}catch(e){code.select();say('Код в поле ниже, скопируйте его вручную')}};
-document.getElementById('load').onclick=()=>{let t=code.value.trim().replace(/^POSE/,'');
+ try{await navigator.clipboard.writeText(c);say('Код скопирован, теперь вставьте его в сообщение')}catch(e){code.select();say('Код выделен, скопируйте его вручную')}};
+document.getElementById('load').onclick=()=>{let t=document.getElementById('paste').value.trim().replace(/^POSE/,'');
  try{const o=JSON.parse(t);if(typeof o!=='object'||!o)throw 0;push();setPose(o);say('Поза загружена')}catch(e){say('Не удалось прочитать код, проверьте, скопирован ли он полностью')}};
-
 // перетаскивание частей тела
 const ray=new THREE.Raycaster(),pt=new THREE.Vector2();
 const AX={lAn:[0,0,1],rAn:[0,0,1],lToe:[0,0,1],rToe:[0,0,1],spine:[0,1,0],mid:[0,1,0],chest:[0,1,0],neck:[0,1,0],head:[0,1,0],lCl:[1,0,0],rCl:[-1,0,0]};
